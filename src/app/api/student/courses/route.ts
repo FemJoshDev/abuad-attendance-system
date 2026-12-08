@@ -9,6 +9,14 @@ const formatSemester = (semester: string) => {
   return semester === 'SECOND' ? 'Second Semester' : 'First Semester';
 };
 
+// Normalize level helper in case student.level is "100" or "LEVEL_100"
+const normalizeLevel = (lvl?: string | null) => {
+  if (!lvl) return null;
+  const trimmed = lvl.trim().toUpperCase();
+  if (!trimmed) return null;
+  return trimmed.startsWith('LEVEL_') ? trimmed : `LEVEL_${trimmed}`;
+};
+
 // 1. GET: Fetch master course catalog, student's current enrollments, and admin-pushed carryovers
 export async function GET() {
   try {
@@ -44,17 +52,38 @@ export async function GET() {
       select: { courseId: true },
     });
     const enrolledCourseIds = new Set(studentEnrollments.map((e: any) => e.courseId));
+    const enrolledIds = Array.from(enrolledCourseIds) as string[];
 
-    // Fetch active courses matching the student's level/department OR explicitly enrolled carryovers
+    const normalizedStudentLevel = normalizeLevel(student.level);
+    const studentDepartment = student.department?.trim() || null;
+
+    // Build standard catalog filter only when at least level or department is present
+    // to avoid returning every department's courses if both fields are empty/null
+    const standardCatalogConditions: any[] = [];
+    if (normalizedStudentLevel || studentDepartment) {
+      const filterObj: any = {};
+      if (normalizedStudentLevel) {
+        filterObj.level = normalizedStudentLevel;
+      }
+      if (studentDepartment) {
+        filterObj.OR = [
+          { department: { equals: studentDepartment, mode: 'insensitive' } },
+          { department: null },
+          { department: { equals: 'GENERAL', mode: 'insensitive' } },
+        ];
+      }
+      standardCatalogConditions.push(filterObj);
+    }
+
+    const orConditions: any[] = [
+      ...standardCatalogConditions,
+      ...(enrolledIds.length > 0 ? [{ id: { in: enrolledIds } }] : []),
+    ];
+
     const allCourses: any[] = await (db.course as any).findMany({
       where: {
         isActive: true,
-        OR: [
-          ...(student.level ? [{ level: student.level }] : []),
-          { id: { in: Array.from(enrolledCourseIds) } }, // Includes admin-pushed carryovers outside standard level!
-          { department: null },
-          { department: 'GENERAL' },
-        ],
+        ...(orConditions.length > 0 ? { OR: orConditions } : {}),
       },
       include: {
         lecturers: true, // Multi-lecturer schema relation support
@@ -70,7 +99,7 @@ export async function GET() {
 
     const catalogWithStatus = allCourses.map((course: any) => {
       const isEnrolled = enrolledCourseIds.has(course.id);
-      
+
       const totalSessions = course.attendanceSessions?.length || 0;
       // Count total sessions where student has an AttendanceLog marked PRESENT
       const presentCount = (course.attendanceSessions || []).reduce((acc: number, session: any) => {
@@ -79,7 +108,8 @@ export async function GET() {
       }, 0);
 
       // Join multiple lecturer names or fallback
-      const lecturerName = (course.lecturers || []).map((l: any) => l.fullName).join(', ') || 'Department Faculty';
+      const lecturerName =
+        (course.lecturers || []).map((l: any) => l.fullName).join(', ') || 'Department Faculty';
 
       return {
         id: course.id,
