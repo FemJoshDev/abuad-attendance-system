@@ -1,25 +1,23 @@
-// src/app/student/attendance/page.tsx
 'use client';
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { useStudentIdentity } from '@/hooks/useStudentIdentity';
 
 export default function AttendanceHistoryPage() {
   const router = useRouter();
-  const studentName = 'Afe Babalola Student';
-  const matricNumber = '20/ENG02/001';
+  const { studentName, matricNumber } = useStudentIdentity();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [courseAttendanceSummary, setCourseAttendanceSummary] = useState<any[]>([]);
   const [recentSessionLogs, setRecentSessionLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Fetch live attendance data from API
   useEffect(() => {
     async function fetchAttendanceData() {
       try {
-        const res = await fetch('/api/student/attendance');
+        const res = await fetch('/api/student/attendance', { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           setCourseAttendanceSummary(data.courseAttendanceSummary || []);
@@ -34,17 +32,12 @@ export default function AttendanceHistoryPage() {
     fetchAttendanceData();
   }, []);
 
-  // Filter logs based on search query
   const filteredLogs = recentSessionLogs.filter((log) =>
     log.courseCode.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   return (
     <main className="text-[#171717]">
-      
-      {/* =========================================================
-          1. DESKTOP FIXED SIDEBAR
-         ========================================================= */}
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-[205px] flex-col bg-[#570015] px-5 py-7 text-white lg:flex shadow-xl">
         <div className="mb-12 border-b border-white/15 pb-6">
           <p className="text-lg font-bold tracking-wide">ABUAD</p>
@@ -62,12 +55,7 @@ export default function AttendanceHistoryPage() {
         </button>
       </aside>
 
-      {/* =========================================================
-          2. MAIN CONTENT AREA
-         ========================================================= */}
       <div className="min-h-screen lg:ml-[205px]">
-
-        {/* Top Header Bar */}
         <header className="hidden lg:flex min-h-[76px] items-center justify-between border-b border-[#e9e3d8] bg-white/90 backdrop-blur-md px-5 sm:px-8 lg:px-10 sticky top-0 z-10">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#8a6b67]">Audit Trail</p>
@@ -79,14 +67,11 @@ export default function AttendanceHistoryPage() {
           </div>
         </header>
 
-        {/* Page Body */}
         <div className="mx-auto max-w-[1440px] px-5 py-7 sm:px-8 lg:px-10 space-y-10">
-
           {loading ? (
             <div className="text-center py-16 text-sm text-[#746d68]">Loading your attendance records...</div>
           ) : (
             <>
-              {/* Section 1: Course Percentage Attendance Standings */}
               <section className="space-y-4">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#9a7773]">Performance Breakdown</p>
@@ -125,7 +110,6 @@ export default function AttendanceHistoryPage() {
                 )}
               </section>
 
-              {/* Section 2: Recent Session Logs Table */}
               <section className="rounded-lg border border-[#ead9d5] bg-white/95 backdrop-blur-sm p-6 shadow-sm space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
@@ -178,7 +162,6 @@ export default function AttendanceHistoryPage() {
               </section>
             </>
           )}
-
         </div>
       </div>
     </main>

@@ -29,6 +29,7 @@ export default function StudentSettingsPage() {
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [passwordSubmitting, setPasswordSubmitting] = useState(false);
   const [passwordStatusMessage, setPasswordStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Fetch settings on load
@@ -85,7 +86,7 @@ export default function StudentSettingsPage() {
     }
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordStatusMessage(null);
 
@@ -104,11 +105,43 @@ export default function StudentSettingsPage() {
       return;
     }
 
-    // Success Mockup Action
-    setPasswordStatusMessage({ type: 'success', text: 'Password successfully updated! Your account security settings have been saved.' });
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
+    setPasswordSubmitting(true);
+    try {
+      const res = await fetch('/api/student/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+          confirmPassword,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (res.ok) {
+        setPasswordStatusMessage({
+          type: 'success',
+          text: data.message || 'Password successfully updated! Your account security settings have been saved.',
+        });
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+      } else {
+        setPasswordStatusMessage({
+          type: 'error',
+          text: data.error || 'Failed to update password.',
+        });
+      }
+    } catch (err) {
+      console.error('Network error changing password', err);
+      setPasswordStatusMessage({
+        type: 'error',
+        text: 'A network error occurred. Please try again.',
+      });
+    } finally {
+      setPasswordSubmitting(false);
+    }
   };
 
   return (
@@ -309,9 +342,10 @@ export default function StudentSettingsPage() {
 
                   <button
                     type="submit"
-                    className="py-3 px-6 bg-[#590018] hover:bg-[#70001f] text-white text-xs font-bold uppercase tracking-wider rounded-md shadow-sm transition cursor-pointer"
+                    disabled={passwordSubmitting}
+                    className="py-3 px-6 bg-[#590018] hover:bg-[#70001f] text-white text-xs font-bold uppercase tracking-wider rounded-md shadow-sm transition cursor-pointer disabled:opacity-50"
                   >
-                    Update Password
+                    {passwordSubmitting ? 'Updating...' : 'Update Password'}
                   </button>
                 </form>
               </section>

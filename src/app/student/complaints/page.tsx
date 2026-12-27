@@ -1,16 +1,14 @@
-// src/app/student/complaints/page.tsx
 'use client';
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { useStudentIdentity } from '@/hooks/useStudentIdentity';
 
 export default function StudentComplaintsPage() {
   const router = useRouter();
-  const studentName = 'Afe Babalola Student';
-  const matricNumber = '20/ENG02/001';
+  const { studentName, matricNumber } = useStudentIdentity();
 
-  // State
   const [enrolledCourses, setEnrolledCourses] = useState<any[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState('');
   const [complaintText, setComplaintText] = useState('');
@@ -19,11 +17,10 @@ export default function StudentComplaintsPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  // Fetch courses and complaints on load
   useEffect(() => {
     async function loadData() {
       try {
-        const res = await fetch('/api/student/complaints');
+        const res = await fetch('/api/student/complaints', { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           setEnrolledCourses(data.enrolledCourses || []);
@@ -41,7 +38,6 @@ export default function StudentComplaintsPage() {
     loadData();
   }, []);
 
-  // Handle New Dispute Submission
   const handleSubmitComplaint = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!complaintText.trim()) return;
@@ -60,7 +56,7 @@ export default function StudentComplaintsPage() {
 
       if (res.ok) {
         const data = await res.json();
-        setComplaintsList([data.complaint, ...complaintsList]);
+        setComplaintsList((prev) => [data.complaint, ...prev]);
         setComplaintText('');
         alert('Your attendance dispute has been logged successfully for Admin review!');
       } else {
@@ -75,10 +71,6 @@ export default function StudentComplaintsPage() {
 
   return (
     <main className="text-[#171717]">
-
-      {/* =========================================================
-          1. DESKTOP FIXED SIDEBAR
-         ========================================================= */}
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-[205px] flex-col bg-[#570015] px-5 py-7 text-white lg:flex shadow-xl">
         <div className="mb-12 border-b border-white/15 pb-6">
           <p className="text-lg font-bold tracking-wide">ABUAD</p>
@@ -96,12 +88,7 @@ export default function StudentComplaintsPage() {
         </button>
       </aside>
 
-      {/* =========================================================
-          2. MAIN CONTENT AREA
-         ========================================================= */}
       <div className="min-h-screen lg:ml-[205px]">
-
-        {/* Top Header Bar */}
         <header className="hidden lg:flex min-h-[76px] items-center justify-between border-b border-[#e9e3d8] bg-white/90 backdrop-blur-md px-5 sm:px-8 lg:px-10 sticky top-0 z-10">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#8a6b67]">Support Desk</p>
@@ -113,10 +100,7 @@ export default function StudentComplaintsPage() {
           </div>
         </header>
 
-        {/* Page Body */}
         <div className="mx-auto max-w-[1440px] px-5 py-7 sm:px-8 lg:px-10 space-y-8">
-
-          {/* Overview Header Banner */}
           <section className="rounded-lg bg-[#590018] p-6 text-white shadow-sm sm:p-7">
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#f0c3ca]">Support Overview</p>
             <h2 className="mt-2 text-2xl font-medium">Log Attendance Issue</h2>
@@ -129,8 +113,6 @@ export default function StudentComplaintsPage() {
             <div className="text-center py-12 text-sm text-[#746d68]">Loading your support desk...</div>
           ) : (
             <div className="grid gap-8 lg:grid-cols-3 items-start">
-
-              {/* Form Container */}
               <section className="rounded-lg border border-[#ead9d5] bg-white/95 backdrop-blur-sm p-5 sm:p-6 shadow-sm">
                 <h3 className="text-base font-semibold text-[#650019] border-b border-[#ece6dd] pb-3">Submit Attendance Dispute</h3>
 
@@ -174,7 +156,6 @@ export default function StudentComplaintsPage() {
                 </form>
               </section>
 
-              {/* Complaints History Table Container */}
               <section className="lg:col-span-2 rounded-lg border border-[#ead9d5] bg-white/95 backdrop-blur-sm p-5 sm:p-6 shadow-sm overflow-hidden">
                 <div className="flex items-center justify-between border-b border-[#ece6dd] pb-3 mb-4">
                   <h3 className="text-base font-semibold text-[#650019]">Submitted Disputes Log</h3>
@@ -226,11 +207,9 @@ export default function StudentComplaintsPage() {
                   </table>
                 </div>
               </section>
-
             </div>
           )}
 
-          {/* Complaint Detail Modal */}
           {selectedComplaintDetail && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
               <div className="bg-white rounded-lg max-w-md w-full p-6 shadow-xl border border-[#ead9d5] space-y-4">
@@ -275,7 +254,6 @@ export default function StudentComplaintsPage() {
               </div>
             </div>
           )}
-
         </div>
       </div>
     </main>

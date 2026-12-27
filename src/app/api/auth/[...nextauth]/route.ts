@@ -10,52 +10,61 @@ export const authOptions: NextAuthOptions = {
     CredentialsProvider({
       name: 'Credentials',
       credentials: {
-        email: { label: 'Email', type: 'email' },
+        identifier: { label: 'Email or Matric Number', type: 'text' },
+        email: { label: 'Email', type: 'text' },
         password: { label: 'Password', type: 'password' },
       },
       async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) {
-          throw new Error('Please enter both email and password.');
+        const rawIdentifier = (credentials?.identifier ?? credentials?.email ?? '').trim();
+        const password = credentials?.password ?? '';
+
+        if (!rawIdentifier || !password) {
+          throw new Error('Please enter your email or matric number and password.');
         }
 
         try {
-          const user = await db.user.findUnique({
-            where: { email: credentials.email.trim().toLowerCase() },
+          const normalizedIdentifier = rawIdentifier.toLowerCase();
+
+          const user = await db.user.findFirst({
+            where: {
+              OR: [
+                { email: { equals: normalizedIdentifier, mode: 'insensitive' } },
+                { matricNumber: { equals: rawIdentifier, mode: 'insensitive' } },
+              ],
+            },
           });
 
           if (!user || !user.passwordHash) {
-            throw new Error('Invalid email or password.');
+            throw new Error('Invalid email/matric number or password.');
           }
 
-          const isValidPassword = await verifyPassword(
-            credentials.password,
-            user.passwordHash
-          );
+          const isValidPassword = await verifyPassword(password, user.passwordHash);
 
           if (!isValidPassword) {
-            throw new Error('Invalid email or password.');
+            throw new Error('Invalid email/matric number or password.');
           }
 
-          // Return user details including their database role (STUDENT, LECTURER, or ADMIN)
           return {
             id: user.id,
             email: user.email,
             name: user.fullName,
             role: user.role,
+            matricNumber: user.matricNumber,
           };
         } catch (error: any) {
-          console.error('AUTH_AUTHORIZE_ERROR:', error.message);
+          const message = error?.message || 'An unexpected error occurred.';
+          console.error('AUTH_AUTHORIZE_ERROR:', message);
 
           if (
-            error.message.includes("Can't reach database") ||
-            error.message.includes('Authentication failed') ||
-            error.message.includes('Timed out') ||
-            error.message.includes('invocation')
+            message.includes("Can't reach database") ||
+            message.includes('Authentication failed') ||
+            message.includes('Timed out') ||
+            message.includes('invocation')
           ) {
             throw new Error('Unable to connect to the authentication server. Please try again later.');
           }
 
-          throw new Error(error.message || 'An unexpected error occurred.');
+          throw new Error(message);
         }
       },
     }),
@@ -66,6 +75,7 @@ export const authOptions: NextAuthOptions = {
         token.role = (user as any).role;
         token.id = user.id;
         token.name = user.name;
+        token.matricNumber = (user as any).matricNumber;
       }
       return token;
     },
@@ -73,6 +83,7 @@ export const authOptions: NextAuthOptions = {
       if (session.user) {
         (session.user as any).role = token.role;
         (session.user as any).id = token.id;
+        (session.user as any).matricNumber = token.matricNumber;
         session.user.name = token.name as string;
       }
       return session;

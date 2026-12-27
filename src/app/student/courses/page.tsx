@@ -1,14 +1,13 @@
-// src/app/student/courses/page.tsx
 'use client';
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { useStudentIdentity } from '@/hooks/useStudentIdentity';
 
 export default function StudentCoursesPage() {
   const router = useRouter();
-  const studentName = 'Afe Babalola Student';
-  const matricNumber = '20/ENG02/001';
+  const { studentName, matricNumber } = useStudentIdentity();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSemester, setSelectedSemester] = useState('Second Semester');
@@ -18,7 +17,6 @@ export default function StudentCoursesPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedCourseDetail, setSelectedCourseDetail] = useState<any | null>(null);
 
-  // Fetch courses from backend API on mount
   useEffect(() => {
     let active = true;
 
@@ -53,7 +51,6 @@ export default function StudentCoursesPage() {
     };
   }, []);
 
-  // Handle Student Real-Time Live GPS Attendance Check-In
   const handleStudentCheckIn = async (courseId: string | number, courseCode: string) => {
     if (!navigator.geolocation) {
       alert('Geolocation is not supported by your browser.');
@@ -113,7 +110,6 @@ export default function StudentCoursesPage() {
     );
   };
 
-  // Toggle enrollment status (Select / Drop course via API)
   const handleToggleEnrollment = async (courseId: string | number, currentStatus: string) => {
     const newStatus = currentStatus === 'Enrolled' ? 'Available' : 'Enrolled';
     const action = currentStatus === 'Enrolled' ? 'DROP' : 'ENROLL';
@@ -142,7 +138,6 @@ export default function StudentCoursesPage() {
     }
   };
 
-  // Filter courses based on tab, semester, and search query
   const filteredCourses = coursesList.filter((course) => {
     const matchesTab = activeTab === 'enrolled' ? course.status === 'Enrolled' : true;
     const matchesSemester = !selectedSemester || course.semester === selectedSemester;
@@ -156,7 +151,6 @@ export default function StudentCoursesPage() {
 
   return (
     <main className="text-[#171717]">
-      {/* 1. DESKTOP FIXED SIDEBAR */}
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-[205px] flex-col bg-[#570015] px-5 py-7 text-white lg:flex shadow-xl">
         <div className="mb-12 border-b border-white/15 pb-6">
           <p className="text-lg font-bold tracking-wide">ABUAD</p>
@@ -187,9 +181,7 @@ export default function StudentCoursesPage() {
         </button>
       </aside>
 
-      {/* 2. MAIN CONTENT AREA */}
       <div className="min-h-screen lg:ml-[205px]">
-        {/* Top Header Bar */}
         <header className="hidden lg:flex min-h-[76px] items-center justify-between border-b border-[#e9e3d8] bg-white/90 backdrop-blur-md px-5 sm:px-8 lg:px-10 sticky top-0 z-10">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#8a6b67]">
@@ -203,9 +195,7 @@ export default function StudentCoursesPage() {
           </div>
         </header>
 
-        {/* Page Body */}
         <div className="mx-auto max-w-[1440px] px-5 py-7 sm:px-8 lg:px-10 space-y-8">
-          {/* View Mode Tabs & Semester Switcher */}
           <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 bg-white/95 backdrop-blur-sm p-5 rounded-lg border border-[#ead9d5] shadow-sm">
             <div className="flex rounded-md bg-[#eeece4] p-1 text-sm">
               <button
@@ -269,7 +259,6 @@ export default function StudentCoursesPage() {
             </div>
           )}
 
-          {/* Loading / Empty / Courses Grid */}
           {loading ? (
             <div className="text-center py-12 text-sm text-[#746d68]">Loading your course catalog...</div>
           ) : filteredCourses.length === 0 ? (
@@ -364,7 +353,6 @@ export default function StudentCoursesPage() {
             </div>
           )}
 
-          {/* Modal for Course Details */}
           {selectedCourseDetail && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
               <div className="bg-white rounded-lg max-w-lg w-full p-6 shadow-xl border border-[#ead9d5] space-y-4">
