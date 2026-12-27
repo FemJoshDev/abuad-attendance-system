@@ -17,6 +17,17 @@ const normalizeLevel = (lvl?: string | null) => {
   return trimmed.startsWith('LEVEL_') ? trimmed : `LEVEL_${trimmed}`;
 };
 
+// Normalize department strings so "&", "and", punctuation, casing, and extra spaces match
+const normalizeDepartment = (dept?: string | null) => {
+  if (!dept) return null;
+  return dept
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
 // 1. GET: Fetch master course catalog, student's current enrollments, and admin-pushed carryovers
 export async function GET() {
   try {
@@ -25,7 +36,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Find the logged-in student
+    // Find the logged-in student (case-insensitive email fallback via findFirst if needed)
     const student: any = await db.user.findUnique({
       where: { email: session.user.email },
       include: {
@@ -55,36 +66,27 @@ export async function GET() {
     const enrolledIds = Array.from(enrolledCourseIds) as string[];
 
     const normalizedStudentLevel = normalizeLevel(student.level);
-    const studentDepartment = student.department?.trim() || null;
+    const normalizedStudentDept = normalizeDepartment(student.department);
 
-    // Build standard catalog filter only when at least level or department is present
-    // to avoid returning every department's courses if both fields are empty/null
-    const standardCatalogConditions: any[] = [];
-    if (normalizedStudentLevel || studentDepartment) {
-      const filterObj: any = {};
-      if (normalizedStudentLevel) {
-        filterObj.level = normalizedStudentLevel;
-      }
-      if (studentDepartment) {
-        filterObj.OR = [
-          { department: { equals: studentDepartment, mode: 'insensitive' } },
-          { department: null },
-          { department: { equals: 'GENERAL', mode: 'insensitive' } },
-        ];
-      }
-      standardCatalogConditions.push(filterObj);
+    // Fetch active courses for the student's level (or any enrolled/carryover courses),
+    // then apply punctuation-safe department matching in memory so "&" vs "and" never breaks.
+    const whereClause: any = {
+      isActive: true,
+    };
+
+    if (normalizedStudentLevel && enrolledIds.length > 0) {
+      whereClause.OR = [
+        { level: normalizedStudentLevel },
+        { id: { in: enrolledIds } },
+      ];
+    } else if (normalizedStudentLevel) {
+      whereClause.level = normalizedStudentLevel;
+    } else if (enrolledIds.length > 0) {
+      whereClause.id = { in: enrolledIds };
     }
 
-    const orConditions: any[] = [
-      ...standardCatalogConditions,
-      ...(enrolledIds.length > 0 ? [{ id: { in: enrolledIds } }] : []),
-    ];
-
-    const allCourses: any[] = await (db.course as any).findMany({
-      where: {
-        isActive: true,
-        ...(orConditions.length > 0 ? { OR: orConditions } : {}),
-      },
+    const candidateCourses: any[] = await (db.course as any).findMany({
+      where: whereClause,
       include: {
         lecturers: true, // Multi-lecturer schema relation support
         attendanceSessions: {
@@ -97,7 +99,27 @@ export async function GET() {
       },
     });
 
-    const catalogWithStatus = allCourses.map((course: any) => {
+    const filteredCourses = candidateCourses.filter((course: any) => {
+      // Always keep explicitly enrolled / carryover courses
+      if (enrolledCourseIds.has(course.id)) {
+        return true;
+      }
+
+      // If student has no department set, allow level-matched catalog courses
+      if (!normalizedStudentDept) {
+        return true;
+      }
+
+      const normalizedCourseDept = normalizeDepartment(course.department);
+      return (
+        normalizedCourseDept === null ||
+        normalizedCourseDept === '' ||
+        normalizedCourseDept === 'general' ||
+        normalizedCourseDept === normalizedStudentDept
+      );
+    });
+
+    const catalogWithStatus = filteredCourses.map((course: any) => {
       const isEnrolled = enrolledCourseIds.has(course.id);
 
       const totalSessions = course.attendanceSessions?.length || 0;
