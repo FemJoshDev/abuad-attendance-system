@@ -4,7 +4,9 @@ import { db } from '@/lib/db';
 
 export async function POST(req: Request) {
   try {
-    const { token, newPassword } = await req.json();
+    const body = await req.json().catch(() => null);
+    const token = typeof body?.token === 'string' ? body.token.trim() : '';
+    const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
 
     if (!token || !newPassword) {
       return NextResponse.json(
@@ -13,9 +15,9 @@ export async function POST(req: Request) {
       );
     }
 
-    if (newPassword.length < 6) {
+    if (newPassword.length < 8) {
       return NextResponse.json(
-        { error: 'Password must be at least 6 characters long.' },
+        { error: 'Password must be at least 8 characters long.' },
         { status: 400 }
       );
     }
@@ -34,7 +36,6 @@ export async function POST(req: Request) {
 
     // 2. Check if the token has expired
     if (new Date() > new Date(resetRequest.expiresAt)) {
-      // Clean up expired token
       await db.passwordResetToken.delete({ where: { token } });
       return NextResponse.json(
         { error: 'Reset token has expired. Please request a new one.' },
@@ -42,12 +43,27 @@ export async function POST(req: Request) {
       );
     }
 
-    // 3. Hash the new password
+    // 3. Resolve user case-insensitively and hash the new password
+    const user = await db.user.findFirst({
+      where: {
+        email: { equals: resetRequest.email.trim().toLowerCase(), mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+
+    if (!user) {
+      await db.passwordResetToken.delete({ where: { token } });
+      return NextResponse.json(
+        { error: 'Account associated with this reset link was not found.' },
+        { status: 404 }
+      );
+    }
+
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
     // 4. Update the user's password in the database
     await db.user.update({
-      where: { email: resetRequest.email },
+      where: { id: user.id },
       data: { passwordHash: hashedPassword },
     });
 

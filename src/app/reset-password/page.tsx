@@ -29,6 +29,11 @@ function ResetPasswordForm() {
       return;
     }
 
+    if (newPassword.length < 8) {
+      setError('Password must be at least 8 characters long.');
+      return;
+    }
+
     setLoading(true);
     setMessage('');
     setError('');
@@ -49,7 +54,7 @@ function ResetPasswordForm() {
       setMessage(data.message);
       setTimeout(() => {
         router.push('/login');
-      }, 3000); 
+      }, 3000);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -61,8 +66,8 @@ function ResetPasswordForm() {
     return (
       <main className="relative min-h-screen flex items-center justify-center px-4 py-8 overflow-hidden bg-stone-900 text-stone-100">
         <div className="absolute inset-0 z-0">
-          <Image 
-            src="/ABUAD%20ATTENDANCE.jpg" 
+          <Image
+            src="/ABUAD%20ATTENDANCE.jpg"
             alt="ABUAD Gate Background"
             fill
             sizes="100vw"
@@ -84,11 +89,11 @@ function ResetPasswordForm() {
 
   return (
     <main className="relative min-h-screen flex items-center justify-center px-4 py-8 overflow-hidden bg-stone-900 text-stone-100">
-      
+
       {/* Background Image with Overlay */}
       <div className="absolute inset-0 z-0">
-        <Image 
-          src="/ABUAD%20ATTENDANCE.jpg" 
+        <Image
+          src="/ABUAD%20ATTENDANCE.jpg"
           alt="ABUAD Gate Background"
           fill
           sizes="100vw"
@@ -99,16 +104,16 @@ function ResetPasswordForm() {
       </div>
 
       {/* Card Container */}
-      <div 
+      <div
         className="relative z-10 max-w-lg w-full bg-black/50 backdrop-blur-md rounded-2xl shadow-2xl border border-white/15 p-8 md:p-10 my-6"
         suppressHydrationWarning
       >
-        
+
         {/* Top Header Bar Inside Card */}
         <div className="flex items-center space-x-3 pb-4 border-b border-white/10 mb-6">
           <div className="relative w-10 h-10 rounded-full overflow-hidden border border-white/20 bg-white shadow-sm flex-shrink-0">
-            <Image 
-              src="/ABUAD%20LOGO.jpg" 
+            <Image
+              src="/ABUAD%20LOGO.jpg"
               alt="ABUAD Logo"
               fill
               sizes="(max-width: 768px) 100vw, 40px"
@@ -154,11 +159,11 @@ function ResetPasswordForm() {
             <input
               type="password"
               required
-              minLength={6} 
+              minLength={8}
               suppressHydrationWarning
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="At least 6 characters"
+              placeholder="At least 8 characters"
               className="w-full px-3.5 py-2.5 rounded-lg border border-white/20 focus:outline-none focus:ring-2 focus:ring-[#8B1E3F] text-stone-900 text-sm bg-white/95"
             />
           </div>
@@ -170,11 +175,11 @@ function ResetPasswordForm() {
             <input
               type="password"
               required
-              minLength={6}
+              minLength={8}
               suppressHydrationWarning
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Re-enter new password"
+              placeholder="At least 8 characters"
               className="w-full px-3.5 py-2.5 rounded-lg border border-white/20 focus:outline-none focus:ring-2 focus:ring-[#8B1E3F] text-stone-900 text-sm bg-white/95"
             />
           </div>
