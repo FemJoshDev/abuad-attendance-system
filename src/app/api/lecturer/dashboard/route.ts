@@ -3,6 +3,47 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { db } from '@/lib/db';
 
+const CODE_ROTATION_MS = 45_000;
+
+function generateSessionCode(): string {
+  return Math.floor(100000 + Math.random() * 900000).toString();
+}
+
+async function ensureRotatedSessionCode(activeSession: any) {
+  if (!activeSession) return activeSession;
+
+  const now = Date.now();
+  const lastUpdated = activeSession.codeUpdatedAt
+    ? new Date(activeSession.codeUpdatedAt).getTime()
+    : new Date(activeSession.createdAt).getTime();
+
+  const currentCode = activeSession.sessionCode || generateSessionCode();
+  const needsInit = !activeSession.sessionCode;
+  const needsRotation = now - lastUpdated >= CODE_ROTATION_MS;
+
+  if (!needsInit && !needsRotation) {
+    return activeSession;
+  }
+
+  const nextCode = generateSessionCode();
+  const updatedAt = new Date();
+
+  const updated = await (db.attendanceSession as any).update({
+    where: { id: activeSession.id },
+    data: {
+      sessionCode: nextCode,
+      previousSessionCode: currentCode,
+      codeUpdatedAt: updatedAt,
+    },
+    include: {
+      course: true,
+      logs: true,
+    },
+  });
+
+  return updated;
+}
+
 // 1. GET: Fetch assigned courses, active sessions, live attendance count, and CSV export
 export async function GET(req: Request) {
   try {
@@ -47,7 +88,7 @@ export async function GET(req: Request) {
     }));
 
     const courseIds = courses.map((c) => c.id);
-    const activeSession: any = await (db.attendanceSession as any).findFirst({
+    let activeSession: any = await (db.attendanceSession as any).findFirst({
       where: {
         courseId: { in: courseIds },
         isOpen: true,
@@ -60,6 +101,10 @@ export async function GET(req: Request) {
         logs: true,
       },
     });
+
+    if (activeSession) {
+      activeSession = await ensureRotatedSessionCode(activeSession);
+    }
 
     // Check if query params ask for CSV export for a specific session ID
     const url = new URL(req.url);
@@ -76,9 +121,9 @@ export async function GET(req: Request) {
       });
 
       if (targetSession) {
-        let csvContent = "Student Name,Matric Number,Email,Status,Distance (m),Marked At\n";
+        let csvContent = "Student Name,Matric Number,Email,Status,Distance (m),Accuracy (m),Marked At\n";
         targetSession.logs.forEach((log: any) => {
-          csvContent += `"${log.student.fullName}","${log.student.matricNumber || 'N/A'}","${log.student.email}","${log.status}",${log.distanceMeters || 0},"${log.markedAt.toISOString()}"\n`;
+          csvContent += `"${log.student.fullName}","${log.student.matricNumber || 'N/A'}","${log.student.email}","${log.status}",${log.distanceMeters || 0},${log.accuracyMeters ?? 'N/A'},"${log.markedAt.toISOString()}"\n`;
         });
 
         return new NextResponse(csvContent, {
@@ -99,8 +144,10 @@ export async function GET(req: Request) {
         ? {
             id: activeSession.id,
             courseCode: activeSession.course.code,
-            sessionCode: activeSession.sessionCode || activeSession.id.toString().slice(0, 6),
-            radiusMeters: activeSession.radiusMeters || 50,
+            sessionCode: activeSession.sessionCode,
+            codeUpdatedAt: activeSession.codeUpdatedAt,
+            rotationSeconds: Math.round(CODE_ROTATION_MS / 1000),
+            radiusMeters: Math.min(activeSession.radiusMeters || 50, 250),
             latitude: activeSession.latitude,
             longitude: activeSession.longitude,
             anchorAccuracyMeters: activeSession.anchorAccuracyMeters ?? null,
@@ -114,7 +161,7 @@ export async function GET(req: Request) {
   }
 }
 
-// 2. POST: Start or End an Attendance Session
+// 2. POST: Start, Rotate Code, or End an Attendance Session
 export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions);
@@ -166,7 +213,9 @@ export async function POST(req: Request) {
 
       const parsedRadius = Number(radiusMeters);
       const safeRadius =
-        Number.isFinite(parsedRadius) && parsedRadius > 0 ? parsedRadius : 50;
+        Number.isFinite(parsedRadius) && parsedRadius > 0
+          ? Math.min(parsedRadius, 250)
+          : 50;
 
       const parsedAccuracy = Number(accuracyMeters);
       const safeAccuracy =
@@ -183,13 +232,16 @@ export async function POST(req: Request) {
         },
       });
 
-      const generatedCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const generatedCode = generateSessionCode();
       const now = new Date();
 
       const newSession: any = await (db.attendanceSession as any).create({
         data: {
           courseId,
           isOpen: true,
+          sessionCode: generatedCode,
+          previousSessionCode: null,
+          codeUpdatedAt: now,
           radiusMeters: safeRadius,
           latitude: lat,
           longitude: lng,
@@ -205,12 +257,56 @@ export async function POST(req: Request) {
         activeSession: {
           id: newSession.id,
           courseCode: newSession.course.code,
-          sessionCode: generatedCode,
+          sessionCode: newSession.sessionCode,
+          codeUpdatedAt: newSession.codeUpdatedAt,
+          rotationSeconds: Math.round(CODE_ROTATION_MS / 1000),
           radiusMeters: newSession.radiusMeters,
           latitude: newSession.latitude,
           longitude: newSession.longitude,
           anchorAccuracyMeters: newSession.anchorAccuracyMeters ?? safeAccuracy,
           checkedInCount: 0,
+        },
+      });
+    } else if (action === 'ROTATE_CODE') {
+      if (!sessionId) {
+        return NextResponse.json({ error: 'Session ID is required' }, { status: 400 });
+      }
+
+      const existing: any = await (db.attendanceSession as any).findUnique({
+        where: { id: sessionId },
+        include: { course: true, logs: true },
+      });
+
+      if (!existing || !existing.isOpen) {
+        return NextResponse.json({ error: 'Active session not found.' }, { status: 404 });
+      }
+
+      const nextCode = generateSessionCode();
+      const now = new Date();
+
+      const updated: any = await (db.attendanceSession as any).update({
+        where: { id: sessionId },
+        data: {
+          sessionCode: nextCode,
+          previousSessionCode: existing.sessionCode,
+          codeUpdatedAt: now,
+        },
+        include: { course: true, logs: true },
+      });
+
+      return NextResponse.json({
+        success: true,
+        activeSession: {
+          id: updated.id,
+          courseCode: updated.course.code,
+          sessionCode: updated.sessionCode,
+          codeUpdatedAt: updated.codeUpdatedAt,
+          rotationSeconds: Math.round(CODE_ROTATION_MS / 1000),
+          radiusMeters: Math.min(updated.radiusMeters || 50, 250),
+          latitude: updated.latitude,
+          longitude: updated.longitude,
+          anchorAccuracyMeters: updated.anchorAccuracyMeters ?? null,
+          checkedInCount: updated.logs ? updated.logs.length : 0,
         },
       });
     } else if (action === 'END') {

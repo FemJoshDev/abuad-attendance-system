@@ -68,6 +68,9 @@ model AttendanceSession {
   id                   String          @id @default(cuid())
   courseId             String
   isOpen               Boolean         @default(true)
+  sessionCode          String?
+  previousSessionCode  String?
+  codeUpdatedAt        DateTime?
   latitude             Float
   longitude            Float
   anchorAccuracyMeters Float?
@@ -91,6 +94,8 @@ model AttendanceLog {
   longitude      Float
   accuracyMeters Float?
   distanceMeters Float
+  ipAddress      String?
+  userAgent      String?
   markedAt       DateTime          @default(now())
   session        AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   student        User              @relation(fields: [studentId], references: [id], onDelete: Cascade)
@@ -174,6 +179,7 @@ enum ComplaintStatus {
 
 enum AttendanceStatus {
   PRESENT
+  PENDING_REVIEW
   LATE
   ABSENT
 }

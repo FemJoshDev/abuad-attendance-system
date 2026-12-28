@@ -5,6 +5,110 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useStudentIdentity } from '@/hooks/useStudentIdentity';
 
+interface BestLocationResult {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+}
+
+function getBestLocation(options?: {
+  desiredAccuracyMeters?: number;
+  maxAccuracyMeters?: number;
+  durationMs?: number;
+  timeoutMs?: number;
+}): Promise<BestLocationResult> {
+  const {
+    desiredAccuracyMeters = 30,
+    maxAccuracyMeters = 500,
+    durationMs = 9000,
+    timeoutMs = 15000,
+  } = options ?? {};
+
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined' || !navigator.geolocation) {
+      reject(new Error('Geolocation is not supported by your browser.'));
+      return;
+    }
+
+    let bestPosition: GeolocationPosition | null = null;
+    let settled = false;
+    let watchId: number | null = null;
+
+    const cleanup = () => {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      clearTimeout(timerId);
+    };
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+
+      if (!bestPosition) {
+        reject(new Error('Unable to retrieve GPS coordinates.'));
+        return;
+      }
+
+      const { latitude, longitude, accuracy } = bestPosition.coords;
+      if (accuracy > maxAccuracyMeters) {
+        reject(
+          new Error(
+            `GPS signal is too coarse (±${Math.round(accuracy)}m). Move near a window or enable Precise Location.`
+          )
+        );
+        return;
+      }
+
+      resolve({ latitude, longitude, accuracy });
+    };
+
+    const timerId = setTimeout(finish, durationMs);
+
+    watchId = navigator.geolocation.watchPosition(
+      (position) => {
+        if (!bestPosition || position.coords.accuracy < bestPosition.coords.accuracy) {
+          bestPosition = position;
+        }
+        if (position.coords.accuracy <= desiredAccuracyMeters) {
+          finish();
+        }
+      },
+      (error) => {
+        if (bestPosition) {
+          finish();
+          return;
+        }
+        if (settled) return;
+        settled = true;
+        cleanup();
+
+        switch (error.code) {
+          case error.PERMISSION_DENIED:
+            reject(new Error('Location permission denied! Enable GPS services to mark attendance.'));
+            break;
+          case error.POSITION_UNAVAILABLE:
+            reject(new Error('Location information is unavailable. Turn on your device GPS.'));
+            break;
+          case error.TIMEOUT:
+            reject(new Error('GPS request timed out. Move closer to an open window and retry.'));
+            break;
+          default:
+            reject(new Error('An unknown geolocation error occurred.'));
+            break;
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: timeoutMs,
+        maximumAge: 0,
+      }
+    );
+  });
+}
+
 export default function StudentCoursesPage() {
   const router = useRouter();
   const { studentName, matricNumber } = useStudentIdentity();
@@ -16,6 +120,11 @@ export default function StudentCoursesPage() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedCourseDetail, setSelectedCourseDetail] = useState<any | null>(null);
+
+  // Hybrid Check-In Modal State
+  const [checkInCourse, setCheckInCourse] = useState<{ id: string | number; code: string; title: string } | null>(null);
+  const [sessionCodeInput, setSessionCodeInput] = useState('');
+  const [checkingIn, setCheckingIn] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -51,63 +160,56 @@ export default function StudentCoursesPage() {
     };
   }, []);
 
-  const handleStudentCheckIn = async (courseId: string | number, courseCode: string) => {
-    if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+  const openCheckInModal = (course: any) => {
+    setCheckInCourse({ id: course.id, code: course.code, title: course.title });
+    setSessionCodeInput('');
+  };
+
+  const handleSubmitCheckIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!checkInCourse) return;
+
+    const cleanCode = sessionCodeInput.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      alert('Enter the 6-digit rotating session code displayed by your lecturer.');
       return;
     }
 
-    const geoOptions = {
-      enableHighAccuracy: true,
-      timeout: 10000,
-      maximumAge: 0,
-    };
+    setCheckingIn(true);
+    try {
+      const loc = await getBestLocation({
+        desiredAccuracyMeters: 30,
+        maxAccuracyMeters: 500,
+        durationMs: 9000,
+        timeoutMs: 15000,
+      });
 
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const { latitude, longitude } = position.coords;
+      const res = await fetch('/api/student/attendance/check-in', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          courseId: checkInCourse.id,
+          sessionCode: cleanCode,
+          latitude: loc.latitude,
+          longitude: loc.longitude,
+          accuracyMeters: loc.accuracy,
+        }),
+      });
 
-        try {
-          const res = await fetch('/api/student/attendance/check-in', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              courseId,
-              latitude,
-              longitude,
-            }),
-          });
-
-          const data = await res.json();
-          if (res.ok) {
-            alert(data.message);
-            window.location.reload();
-          } else {
-            alert(data.error || 'Check-in failed.');
-          }
-        } catch (err) {
-          console.error('Network error during check-in', err);
-          alert('Failed to connect to attendance server.');
-        }
-      },
-      (error) => {
-        switch (error.code) {
-          case error.PERMISSION_DENIED:
-            alert('Location permission denied! You must enable GPS location services to mark attendance.');
-            break;
-          case error.POSITION_UNAVAILABLE:
-            alert('Location information is unavailable. Please turn on your device GPS.');
-            break;
-          case error.TIMEOUT:
-            alert('GPS location request timed out. Please move closer to an open window and try again.');
-            break;
-          default:
-            alert('An unknown geolocation error occurred.');
-            break;
-        }
-      },
-      geoOptions
-    );
+      const data = await res.json();
+      if (res.ok) {
+        alert(data.message);
+        setCheckInCourse(null);
+        window.location.reload();
+      } else {
+        alert(data.error || 'Check-in failed.');
+      }
+    } catch (err: any) {
+      console.error('Check-in error', err);
+      alert(err?.message || 'Failed to connect to attendance server.');
+    } finally {
+      setCheckingIn(false);
+    }
   };
 
   const handleToggleEnrollment = async (courseId: string | number, currentStatus: string) => {
@@ -318,7 +420,7 @@ export default function StudentCoursesPage() {
                             />
                           </div>
                           <button
-                            onClick={() => handleStudentCheckIn(course.id, course.code)}
+                            onClick={() => openCheckInModal(course)}
                             className="w-full rounded-md bg-emerald-700 hover:bg-emerald-800 py-2 text-xs font-bold uppercase tracking-wider text-white transition shadow-sm cursor-pointer animate-pulse"
                           >
                             🔴 Check In Live Session
@@ -350,6 +452,70 @@ export default function StudentCoursesPage() {
                   </article>
                 );
               })}
+            </div>
+          )}
+
+          {checkInCourse && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+              <form
+                onSubmit={handleSubmitCheckIn}
+                className="bg-white rounded-lg max-w-md w-full p-6 shadow-xl border border-[#ead9d5] space-y-4"
+              >
+                <div className="flex items-start justify-between border-b border-[#ece6dd] pb-3">
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+                      {checkInCourse.code}
+                    </span>
+                    <h3 className="text-lg font-semibold text-[#171717]">Hybrid Session Check-In</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => !checkingIn && setCheckInCourse(null)}
+                    className="text-stone-400 hover:text-stone-700 font-bold text-lg cursor-pointer"
+                  >
+                    &times;
+                  </button>
+                </div>
+
+                <p className="text-xs text-[#655d5d]">
+                  Enter the rotating 6-digit code from your lecturer. Your device will sample GPS for up to 9 seconds and verify you are within the geofence cap.
+                </p>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#57494a] mb-1.5">
+                    6-Digit Session Code
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={sessionCodeInput}
+                    onChange={(e) => setSessionCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="e.g. 482910"
+                    disabled={checkingIn}
+                    className="w-full rounded-md border border-[#ddd4ca] px-3.5 py-2.5 text-center text-xl font-mono font-bold tracking-[0.35em] focus:outline-none focus:ring-2 focus:ring-[#590018]"
+                    required
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setCheckInCourse(null)}
+                    disabled={checkingIn}
+                    className="rounded-md border border-[#ead9d5] px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#650019] hover:bg-[#fbf4f2] cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={checkingIn}
+                    className="rounded-md bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white cursor-pointer disabled:opacity-50"
+                  >
+                    {checkingIn ? 'Verifying GPS...' : 'Verify & Check In'}
+                  </button>
+                </div>
+              </form>
             </div>
           )}
 
