@@ -54,6 +54,9 @@ export async function GET(req: Request) {
         courseId: { in: courseIds },
         isOpen: true,
       },
+      orderBy: {
+        createdAt: 'desc',
+      },
       include: {
         course: true,
         logs: true, // Include logs to count live attendance
@@ -100,6 +103,8 @@ export async function GET(req: Request) {
             courseCode: activeSession.course.code,
             sessionCode: activeSession.sessionCode || activeSession.id.toString().slice(0, 6),
             radiusMeters: activeSession.radiusMeters || 50,
+            latitude: activeSession.latitude,
+            longitude: activeSession.longitude,
             checkedInCount: activeSession.logs ? activeSession.logs.length : 0,
           }
         : null,
@@ -138,8 +143,42 @@ export async function POST(req: Request) {
       }
 
       if (latitude === undefined || longitude === undefined || latitude === null || longitude === null) {
-        return NextResponse.json({ error: 'Live GPS location is required to anchor classroom geofence.' }, { status: 400 });
+        return NextResponse.json(
+          { error: 'Live GPS location is required to anchor classroom geofence.' },
+          { status: 400 }
+        );
       }
+
+      const lat = Number(latitude);
+      const lng = Number(longitude);
+
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        Math.abs(lat) > 90 ||
+        Math.abs(lng) > 180
+      ) {
+        return NextResponse.json(
+          { error: 'Invalid GPS coordinates. Please refresh location and try again.' },
+          { status: 400 }
+        );
+      }
+
+      const parsedRadius = Number(radiusMeters);
+      const safeRadius =
+        Number.isFinite(parsedRadius) && parsedRadius > 0 ? parsedRadius : 50;
+
+      // Close any previously open sessions for this course so only one anchor is active
+      await (db.attendanceSession as any).updateMany({
+        where: {
+          courseId,
+          isOpen: true,
+        },
+        data: {
+          isOpen: false,
+          closedAt: new Date(),
+        },
+      });
 
       const generatedCode = Math.floor(100000 + Math.random() * 900000).toString();
 
@@ -147,9 +186,9 @@ export async function POST(req: Request) {
         data: {
           courseId,
           isOpen: true,
-          radiusMeters: radiusMeters || 50,
-          latitude: parseFloat(latitude),
-          longitude: parseFloat(longitude),
+          radiusMeters: safeRadius,
+          latitude: lat,
+          longitude: lng,
         },
         include: { course: true },
       });
@@ -162,6 +201,8 @@ export async function POST(req: Request) {
           courseCode: newSession.course.code,
           sessionCode: generatedCode,
           radiusMeters: newSession.radiusMeters,
+          latitude: newSession.latitude,
+          longitude: newSession.longitude,
           checkedInCount: 0,
         },
       });

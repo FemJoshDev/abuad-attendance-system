@@ -15,12 +15,14 @@ export default function LecturerDashboard() {
   const [assignedCourses, setAssignedCourses] = useState<any[]>([]);
   
   const [activeCourse, setActiveCourse] = useState<string | null>(null);
-  const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
+  const [activeSessionId, setActiveSessionId] = useState<string | number | null>(null);
   const [sessionCode, setSessionCode] = useState<string | null>(null);
   const [radiusMeters, setRadiusMeters] = useState(50);
+  const [anchorCoords, setAnchorCoords] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null);
   const [checkedInCount, setCheckedInCount] = useState(0);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [startingCourseId, setStartingCourseId] = useState<string | number | null>(null);
 
   const handleSignOut = async () => {
     const { signOut } = await import('next-auth/react');
@@ -31,7 +33,7 @@ export default function LecturerDashboard() {
   useEffect(() => {
     async function fetchDashboard() {
       try {
-        const res = await fetch('/api/lecturer/dashboard');
+        const res = await fetch('/api/lecturer/dashboard', { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           setLecturerName(data.lecturerName || 'Faculty Member');
@@ -44,10 +46,20 @@ export default function LecturerDashboard() {
             setSessionCode(data.activeSession.sessionCode);
             setRadiusMeters(data.activeSession.radiusMeters);
             setCheckedInCount(data.activeSession.checkedInCount || 0);
+            if (
+              typeof data.activeSession.latitude === 'number' &&
+              typeof data.activeSession.longitude === 'number'
+            ) {
+              setAnchorCoords({
+                lat: data.activeSession.latitude,
+                lng: data.activeSession.longitude,
+              });
+            }
           } else {
             setActiveCourse(null);
             setActiveSessionId(null);
             setSessionCode(null);
+            setAnchorCoords(null);
           }
         } else if (res.status === 401 || res.status === 403) {
           await handleSignOut();
@@ -72,25 +84,41 @@ export default function LecturerDashboard() {
       return;
     }
 
-    const geoOptions = {
+    const geoOptions: PositionOptions = {
       enableHighAccuracy: true,
-      timeout: 10000,
+      timeout: 15000,
       maximumAge: 0,
     };
 
+    setStartingCourseId(course.id);
+
     navigator.geolocation.getCurrentPosition(
       async (position) => {
-        const { latitude, longitude } = position.coords;
-        await submitStartSession(course.id, course.code, latitude, longitude);
+        const { latitude, longitude, accuracy } = position.coords;
+        await submitStartSession(course.id, course.code, latitude, longitude, accuracy);
+        setStartingCourseId(null);
       },
       (error) => {
-        alert('GPS Error: Unable to retrieve live coordinates to anchor the session.');
+        setStartingCourseId(null);
+        const message =
+          error.code === error.PERMISSION_DENIED
+            ? 'Location permission denied. Please allow GPS access in your browser settings.'
+            : error.code === error.TIMEOUT
+              ? 'GPS request timed out. Move near a window/open area and try again.'
+              : 'GPS Error: Unable to retrieve live coordinates to anchor the session.';
+        alert(message);
       },
       geoOptions
     );
   };
 
-  const submitStartSession = async (courseId: number, courseCode: string, lat: number, lon: number) => {
+  const submitStartSession = async (
+    courseId: string | number,
+    courseCode: string,
+    lat: number,
+    lon: number,
+    accuracy?: number
+  ) => {
     try {
       const res = await fetch('/api/lecturer/dashboard', {
         method: 'POST',
@@ -109,8 +137,17 @@ export default function LecturerDashboard() {
         setActiveCourse(courseCode);
         setActiveSessionId(data.activeSession.id);
         setSessionCode(data.activeSession.sessionCode);
+        setAnchorCoords({
+          lat: data.activeSession.latitude ?? lat,
+          lng: data.activeSession.longitude ?? lon,
+          accuracy,
+        });
         setCheckedInCount(0);
-        alert('Live attendance session anchored and started successfully!');
+        alert(
+          `Live attendance session anchored at ${lat.toFixed(5)}, ${lon.toFixed(5)}${
+            typeof accuracy === 'number' ? ` (±${Math.round(accuracy)}m)` : ''
+          }!`
+        );
       } else {
         alert(data.error || 'Failed to start session.');
       }
@@ -136,6 +173,7 @@ export default function LecturerDashboard() {
         setActiveCourse(null);
         setActiveSessionId(null);
         setSessionCode(null);
+        setAnchorCoords(null);
         alert('Attendance session ended.');
       }
     } catch (err) {
@@ -243,6 +281,12 @@ export default function LecturerDashboard() {
                 <p className="mt-2 text-sm text-[#43534c]">
                   Geofence radius: <span className="font-semibold">{radiusMeters}m</span> | Students Checked In: <span className="font-extrabold text-emerald-900 text-base">{checkedInCount}</span>
                 </p>
+                {anchorCoords && (
+                  <p className="mt-1 text-xs text-[#43534c]">
+                    Anchor: <span className="font-mono font-semibold">{anchorCoords.lat.toFixed(5)}, {anchorCoords.lng.toFixed(5)}</span>
+                    {typeof anchorCoords.accuracy === 'number' ? ` (±${Math.round(anchorCoords.accuracy)}m)` : ''}
+                  </p>
+                )}
               </div>
               <div className="flex flex-col sm:flex-row gap-3">
                 <button
@@ -297,10 +341,14 @@ export default function LecturerDashboard() {
                       </label>
                       <button
                         onClick={() => handleStartSession(course)}
-                        disabled={activeCourse !== null}
+                        disabled={activeCourse !== null || startingCourseId === course.id}
                         className="w-full rounded-md bg-[#650019] py-3 text-xs font-bold uppercase tracking-wider text-white shadow-sm transition hover:bg-[#7b1730] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                       >
-                        {activeCourse === course.code ? 'Session in progress' : 'Start attendance session'}
+                        {startingCourseId === course.id
+                          ? 'Acquiring GPS...'
+                          : activeCourse === course.code
+                            ? 'Session in progress'
+                            : 'Start attendance session'}
                       </button>
                     </div>
                   </article>
