@@ -11,7 +11,7 @@ import Link from 'next/link';
 export default function LoginPage() {
   const router = useRouter();
 
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,17 +22,19 @@ export default function LoginPage() {
     setError(null);
     setIsLoading(true);
 
+    const normalizedIdentifier = identifier.trim();
+
     try {
       const { signIn, getSession } = await import('next-auth/react');
       const result = await signIn('credentials', {
         redirect: false,
-        email,
+        email: normalizedIdentifier,
         password,
       });
 
       const resError = (result as { error?: string } | null)?.error;
       if (resError) {
-        setError('Invalid email or password.');
+        setError('Invalid email/matric number or password.');
         setIsLoading(false);
       } else {
         // Fetch session to determine role and route accordingly
@@ -112,24 +114,34 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-stone-200 mb-1">Email Address</label>
+            <label htmlFor="identifier" className="block text-xs font-medium text-stone-200 mb-1">
+              Email or Matric Number
+            </label>
             <input 
-              type="email"
+              id="identifier"
+              name="identifier"
+              type="text"
               required
+              autoComplete="username"
               suppressHydrationWarning
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="e.g. user@abuad.edu.ng"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder="e.g. user@abuad.edu.ng or ABUAD/47MS/2140"
               className="w-full px-3.5 py-2.5 bg-stone-900/40 backdrop-blur-sm border border-white/20 rounded-xl text-sm text-white placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-[#800020] focus:bg-stone-900/60 transition"
             />
           </div>
 
-       <div>
-            <label className="block text-xs font-medium text-stone-200 mb-1">Password</label>
+          <div>
+            <label htmlFor="password" className="block text-xs font-medium text-stone-200 mb-1">
+              Password
+            </label>
             <div className="relative">
               <input 
+                id="password"
+                name="password"
                 type={showPassword ? 'text' : 'password'}
                 required
+                autoComplete="current-password"
                 suppressHydrationWarning
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
