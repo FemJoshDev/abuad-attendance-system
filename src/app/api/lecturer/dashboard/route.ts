@@ -1,4 +1,3 @@
-// src/app/api/lecturer/dashboard/route.ts
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
@@ -29,7 +28,6 @@ export async function GET(req: Request) {
       lecturer.name ||
       (lecturer.email ? lecturer.email.split('@')[0].replace('.', ' ') : 'Faculty Member');
 
-    // Updated to query the many-to-many 'lecturers' relation
     const courses = await db.course.findMany({
       where: {
         lecturers: {
@@ -59,7 +57,7 @@ export async function GET(req: Request) {
       },
       include: {
         course: true,
-        logs: true, // Include logs to count live attendance
+        logs: true,
       },
     });
 
@@ -105,6 +103,7 @@ export async function GET(req: Request) {
             radiusMeters: activeSession.radiusMeters || 50,
             latitude: activeSession.latitude,
             longitude: activeSession.longitude,
+            anchorAccuracyMeters: activeSession.anchorAccuracyMeters ?? null,
             checkedInCount: activeSession.logs ? activeSession.logs.length : 0,
           }
         : null,
@@ -123,7 +122,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { action, courseId, radiusMeters, latitude, longitude, sessionId } = await req.json();
+    const { action, courseId, radiusMeters, latitude, longitude, accuracyMeters, sessionId } =
+      await req.json();
 
     const lecturer = await db.user.findUnique({
       where: { email: session.user.email },
@@ -168,7 +168,10 @@ export async function POST(req: Request) {
       const safeRadius =
         Number.isFinite(parsedRadius) && parsedRadius > 0 ? parsedRadius : 50;
 
-      // Close any previously open sessions for this course so only one anchor is active
+      const parsedAccuracy = Number(accuracyMeters);
+      const safeAccuracy =
+        Number.isFinite(parsedAccuracy) && parsedAccuracy >= 0 ? parsedAccuracy : null;
+
       await (db.attendanceSession as any).updateMany({
         where: {
           courseId,
@@ -181,6 +184,7 @@ export async function POST(req: Request) {
       });
 
       const generatedCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const now = new Date();
 
       const newSession: any = await (db.attendanceSession as any).create({
         data: {
@@ -189,6 +193,8 @@ export async function POST(req: Request) {
           radiusMeters: safeRadius,
           latitude: lat,
           longitude: lng,
+          anchorAccuracyMeters: safeAccuracy,
+          anchorUpdatedAt: now,
         },
         include: { course: true },
       });
@@ -203,6 +209,7 @@ export async function POST(req: Request) {
           radiusMeters: newSession.radiusMeters,
           latitude: newSession.latitude,
           longitude: newSession.longitude,
+          anchorAccuracyMeters: newSession.anchorAccuracyMeters ?? safeAccuracy,
           checkedInCount: 0,
         },
       });

@@ -1,4 +1,3 @@
-// src/app/api/student/attendance/check-in/route.ts
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
@@ -28,7 +27,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { courseId, latitude, longitude } = await req.json();
+    const { courseId, latitude, longitude, accuracyMeters } = await req.json();
 
     if (!courseId || latitude === undefined || longitude === undefined) {
       return NextResponse.json(
@@ -36,6 +35,25 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
+
+    const studentLat = Number(latitude);
+    const studentLng = Number(longitude);
+
+    if (
+      !Number.isFinite(studentLat) ||
+      !Number.isFinite(studentLng) ||
+      Math.abs(studentLat) > 90 ||
+      Math.abs(studentLng) > 180
+    ) {
+      return NextResponse.json(
+        { error: 'Invalid GPS coordinates. Please refresh your location and try again.' },
+        { status: 400 }
+      );
+    }
+
+    const parsedAccuracy = Number(accuracyMeters);
+    const safeAccuracy =
+      Number.isFinite(parsedAccuracy) && parsedAccuracy >= 0 ? parsedAccuracy : null;
 
     // 1. Find the student
     const student = await db.user.findUnique({
@@ -46,7 +64,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Student record not found.' }, { status: 404 });
     }
 
-    // 2. Find the OPEN attendance session for this course (courseId is a String CUID, flag is isOpen)
+    // 2. Find the OPEN attendance session for this course
     const activeSession = await db.attendanceSession.findFirst({
       where: {
         courseId: String(courseId),
@@ -74,8 +92,8 @@ export async function POST(req: Request) {
 
     // 4. Calculate Distance using Haversine formula
     const distanceMeters = calculateDistanceMeters(
-      parseFloat(latitude),
-      parseFloat(longitude),
+      studentLat,
+      studentLng,
       activeSession.latitude,
       activeSession.longitude
     );
@@ -108,13 +126,14 @@ export async function POST(req: Request) {
     }
 
     // 7. Record attendance in PostgreSQL with GPS coordinates & distance
-    await db.attendanceLog.create({
+    await (db.attendanceLog as any).create({
       data: {
         sessionId: activeSession.id,
         studentId: student.id,
         status: 'PRESENT',
-        latitude: parseFloat(latitude),
-        longitude: parseFloat(longitude),
+        latitude: studentLat,
+        longitude: studentLng,
+        accuracyMeters: safeAccuracy,
         distanceMeters: Math.round(distanceMeters),
       },
     });

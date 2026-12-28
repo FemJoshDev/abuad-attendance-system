@@ -65,16 +65,18 @@ model CourseEnrollment {
 }
 
 model AttendanceSession {
-  id           String          @id @default(cuid())
-  courseId     String
-  isOpen       Boolean         @default(true)
-  latitude     Float
-  longitude    Float
-  radiusMeters Float           @default(100.0)
-  createdAt    DateTime        @default(now())
-  closedAt     DateTime?
-  logs         AttendanceLog[]
-  course       Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  id                   String          @id @default(cuid())
+  courseId             String
+  isOpen               Boolean         @default(true)
+  latitude             Float
+  longitude            Float
+  anchorAccuracyMeters Float?
+  anchorUpdatedAt      DateTime?
+  radiusMeters         Float           @default(100.0)
+  createdAt            DateTime        @default(now())
+  closedAt             DateTime?
+  logs                 AttendanceLog[]
+  course               Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
   @@index([courseId])
   @@index([isOpen])
@@ -87,6 +89,7 @@ model AttendanceLog {
   status         AttendanceStatus  @default(PRESENT)
   latitude       Float
   longitude      Float
+  accuracyMeters Float?
   distanceMeters Float
   markedAt       DateTime          @default(now())
   session        AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
